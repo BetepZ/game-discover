@@ -3,7 +3,7 @@
   <div class="card h-100 game-card">
     <a href="/game/{{ g.game_id }}">
       <img src="{{ g.image_url }}" class="card-img-top" alt="{{ g.title }}" loading="lazy"
-           onerror="this.onerror=null;this.src='/static/img/placeholder.svg'">
+        onerror="this.onerror=null;this.src='/static/img/placeholder.svg'">
     </a>
     <div class="card-body d-flex flex-column">
       <h6 class="card-title mb-1">
@@ -17,7 +17,8 @@
         <span>{{ "Free" if not g.price else "$%.2f"|format(g.price) }}</span>
         {% if g.positive_ratio is not none %}<span class="text-success">👍 {{ g.positive_ratio }}%</span>{% endif %}
       </div>
-      {% if g.game_id in owned_ids %}<span class="badge text-bg-success mt-2 align-self-start">✓ In Library</span>{% endif %}
+      {% if g.game_id in owned_ids %}<span class="badge text-bg-success mt-2 align-self-start">✓ In Library</span>{%
+      endif %}
     </div>
   </div>
 </div>

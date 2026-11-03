@@ -13,7 +13,7 @@ document.addEventListener("click", async (e) => {
     add.disabled = true;
     const r = await post("/library/add/" + add.dataset.add);
     if (r && r.ok) {
-      add.outerHTML = '<a href="/library" class="btn btn-success btn-lg">✓ In Library</a>';
+      add.outerHTML = '<a href="/library" class="btn btn-success btn-lg">✓ In Library</a> <button class="btn btn-outline-danger btn-lg" data-remove="' + add.dataset.add + '">Hapus dari Library</button>';
     } else {
       add.disabled = false;
       alert((r && r.error) || "Gagal menambahkan game.");
@@ -49,3 +49,27 @@ if (genreBoxes.length) {
   }));
   if (counter) counter.textContent = countChecked();
 }
+
+// Hapus dari Library
+document.addEventListener("click", async (e) => {
+  const rm = e.target.closest("[data-remove]");
+  if (!rm) return;
+  if (!confirm("Hapus game ini dari library? Rating-nya ikut terhapus.")) return;
+  rm.disabled = true;
+  const r = await post("/library/remove/" + rm.dataset.remove);
+  if (r && r.ok) {
+    const item = rm.closest("[data-item]");
+    if (item) {
+      item.remove();
+      const left = document.querySelectorAll("[data-item]").length;
+      const cnt = document.getElementById("lib-count");
+      if (cnt) cnt.textContent = "(" + left + " game)";
+      if (left === 0) window.location.reload();
+    } else {
+      window.location.reload();
+    }
+  } else {
+    rm.disabled = false;
+    alert((r && r.error) || "Gagal menghapus game.");
+  }
+});

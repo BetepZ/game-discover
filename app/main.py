@@ -32,7 +32,8 @@ async def lifespan(app):
         for t in s.split("|"):
             if t:
                 counts[t] = counts.get(t, 0) + 1
-    app.state.genres = [t for t, _ in sorted(counts.items(), key=lambda x: -x[1])[:N_GENRES]]
+    app.state.genres = [t for t, _ in sorted(
+        counts.items(), key=lambda x: -x[1])[:N_GENRES]]
     yield
 
 
@@ -71,7 +72,8 @@ def current_user(request: Request, conn=Depends(db)):
     row = None
     if uid:
         row = conn.execute(
-            "SELECT user_id, username, favorite_genres FROM users WHERE user_id=?", (uid,)
+            "SELECT user_id, username, favorite_genres FROM users WHERE user_id=?", (
+                uid,)
         ).fetchone()
     if not row:
         request.session.clear()
@@ -96,7 +98,8 @@ def fetch_games(conn, ids, full=False):
     ).fetchall()
     by_id = {}
     for r in rows:
-        g = {k: (None if isinstance(v, float) and v != v else v) for k, v in dict(r).items()}
+        g = {k: (None if isinstance(v, float) and v != v else v)
+             for k, v in dict(r).items()}
         g["tag_list"] = [t for t in (g["tags"] or "").split("|") if t][:6]
         if not full:
             g["description"] = (g["description"] or "")[:140]
@@ -185,13 +188,16 @@ def home(request: Request, q: str = "", tag: str = "", page: int = 1,
     rec = request.app.state.rec
     mask = np.ones(len(rec.games), dtype=bool)
     if q:
-        mask &= rec.games["title"].str.contains(q, case=False, regex=False).to_numpy()
+        mask &= rec.games["title"].str.contains(
+            q, case=False, regex=False).to_numpy()
     if tag:
-        mask &= rec.games["tags"].fillna("").apply(lambda s: tag in s.split("|")).to_numpy()
+        mask &= rec.games["tags"].fillna("").apply(
+            lambda s: tag in s.split("|")).to_numpy()
     pos = [i for i in request.app.state.pop_order if mask[i]]
     pages = max(1, -(-len(pos) // PER_PAGE))
     page = min(max(page, 1), pages)
-    ids = [int(rec.gids[i]) for i in pos[(page - 1) * PER_PAGE: page * PER_PAGE]]
+    ids = [int(rec.gids[i])
+           for i in pos[(page - 1) * PER_PAGE: page * PER_PAGE]]
 
     rec_ids = rec.recommend_for(ur, genres, owned, k=12)
     return render(request, "home.html", {
@@ -209,7 +215,8 @@ def detail(game_id: int, request: Request, user=Depends(current_user), conn=Depe
     if not g:
         raise HTTPException(404, "Game tidak ditemukan")
     rec = request.app.state.rec
-    similar = fetch_games(conn, rec.similar_games(game_id, 6)) if game_id in rec.idx else []
+    similar = fetch_games(conn, rec.similar_games(
+        game_id, 6)) if game_id in rec.idx else []
     row = conn.execute("SELECT rating FROM library WHERE user_id=? AND game_id=?",
                        (user["user_id"], game_id)).fetchone()
     return render(request, "detail.html", {
@@ -225,7 +232,8 @@ def library(request: Request, user=Depends(current_user), conn=Depends(db)):
         "WHERE l.user_id=? ORDER BY l.added_at DESC, g.title", (user["user_id"],)).fetchall()
     items = []
     for r in rows:
-        d = {k: (None if isinstance(v, float) and v != v else v) for k, v in dict(r).items()}
+        d = {k: (None if isinstance(v, float) and v != v else v)
+             for k, v in dict(r).items()}
         d["tag_list"] = [t for t in (d["tags"] or "").split("|") if t][:4]
         items.append(d)
     return render(request, "library.html", {"user": user, "items": items})
@@ -253,3 +261,30 @@ def rate_game(game_id: int, rating: int = Form(...),
     if cur.rowcount == 0:
         return JSONResponse({"ok": False, "error": "Tambahkan ke library dulu"}, status_code=404)
     return {"ok": True, "rating": rating}
+
+
+@app.post("/library/remove/{game_id}")
+def remove_from_library(game_id: int, user=Depends(current_user), conn=Depends(db)):
+    cur = conn.execute("DELETE FROM library WHERE user_id=? AND game_id=?",
+                       (user["user_id"], game_id))
+    conn.commit()
+    if cur.rowcount == 0:
+        return JSONResponse({"ok": False, "error": "Game tidak ada di library"}, status_code=404)
+    return {"ok": True, "in_library": False}
+
+
+def nav_tags(request):
+    """Semua tag (genre) beserta jumlah game, urut abjad. Dipakai dropdown navbar."""
+    st = request.app.state
+    if not hasattr(st, "all_tags"):
+        counts = {}
+        for s in st.rec.games["tags"].fillna(""):
+            for t in s.split("|"):
+                if t:
+                    counts[t] = counts.get(t, 0) + 1
+        st.all_tags = [{"name": k, "count": v}
+                       for k, v in sorted(counts.items(), key=lambda x: x[0].lower())]
+    return st.all_tags
+
+
+templates.env.globals["nav_tags"] = nav_tags

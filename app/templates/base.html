@@ -9,18 +9,36 @@
 </head>
 <body>
 {% set path = request.url.path %}
+{% set nav_q = request.query_params.get('q', '') %}
+{% set nav_tag = request.query_params.get('tag', '') %}
 {% if user %}
-<nav class="navbar navbar-expand-md border-bottom sticky-top">
+<nav class="navbar navbar-expand-lg border-bottom sticky-top">
   <div class="container">
     <a class="navbar-brand fw-bold" href="/">🎮 Game Discover</a>
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#nav">
       <span class="navbar-toggler-icon"></span>
     </button>
     <div class="collapse navbar-collapse" id="nav">
-      <ul class="navbar-nav me-auto">
-        <li class="nav-item"><a class="nav-link {{ 'active' if path == '/' }}" href="/">Home</a></li>
+      <ul class="navbar-nav me-lg-3">
+        <li class="nav-item"><a class="nav-link {{ 'active' if path == '/' and not nav_tag }}" href="/">Home</a></li>
         <li class="nav-item"><a class="nav-link {{ 'active' if path == '/library' }}" href="/library">My Library</a></li>
+        <li class="nav-item dropdown">
+          <a class="nav-link dropdown-toggle {{ 'active' if nav_tag }}" href="#" role="button" data-bs-toggle="dropdown">
+            Genre{% if nav_tag %}: {{ nav_tag }}{% endif %}
+          </a>
+          <ul class="dropdown-menu genre-menu p-2">
+            <li class="mb-1"><a class="dropdown-item fw-semibold" href="/">Semua genre</a></li>
+            {% for t in nav_tags(request) %}
+            <li><a class="dropdown-item {{ 'active' if t.name == nav_tag }}" href="/?tag={{ t.name|urlencode }}">{{ t.name }} <span class="small opacity-50">({{ t.count }})</span></a></li>
+            {% endfor %}
+          </ul>
+        </li>
       </ul>
+      <form class="d-flex flex-grow-1 me-lg-3 my-2 my-lg-0" method="get" action="/" role="search">
+        <input class="form-control form-control-sm me-2" type="search" name="q" value="{{ nav_q }}" placeholder="Cari judul game...">
+        {% if nav_tag %}<input type="hidden" name="tag" value="{{ nav_tag }}">{% endif %}
+        <button class="btn btn-primary btn-sm">Cari</button>
+      </form>
       <span class="navbar-text me-3">👤 {{ user.username }}</span>
       <a class="btn btn-outline-secondary btn-sm" href="/logout">Logout</a>
     </div>
