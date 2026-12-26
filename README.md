@@ -197,7 +197,7 @@ Content-based sedikit di bawah baseline popularitas pada metrik ini. Metrik hany
 ## Keterbatasan
 
 - Rating dataset jarang (sekitar 10 rating per user) dan diturunkan dari jam main dan rekomendasi, bukan rating eksplisit.
-- Tags dipakai sebagai pengganti genre resmi.
+- Tags dipakai sebaggaai pengganti genre resmi.
 - Popularitas dihitung saat server menyala, sehingga rating baru dari web baru memengaruhinya setelah server di-restart. Profil dan rekomendasi user itu sendiri langsung berubah.
 - Hasil cenderung mirip dengan game yang baru dirating (kurang beragam), sifat umum content-based.
 - Bobot (0.5, 0.3, 0.05) bersifat heuristik.

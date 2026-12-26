@@ -1,9 +1,14 @@
-import numpy as np
-import pandas as pd
-from app.database import get_conn
-from app.recommender import Recommender
 import sys
 import os
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+from app.recommender import Recommender
+from app.database import get_conn
+import pandas as pd
+import numpy as np
+
+
 
 K, TEST_USERS, HOLDOUT = 10, 300, 0.2
 rng = np.random.default_rng(42)
