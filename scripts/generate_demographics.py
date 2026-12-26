@@ -1,14 +1,9 @@
 """Generate data demografis dummy untuk user dataset (seed_ratings).
 
 Pendekatan: user dikelompokkan berdasarkan pola rating-nya (KMeans pada
-matriks user x game), lalu tiap cluster dipetakan ke kombinasi atribut
-demografis tertentu. Dengan demikian tiap segmen punya preferensi yang khas,
-sehingga metode demographic benar-benar terlihat bekerja.
-
-Agar tiap segmen (age_group, gender, country) punya porsi yang seimbang,
-cluster disusun dari kuota persentil pola rating utama tiap user:
-- Dua sumbu utama pola rating (SVD 1D) dipakai untuk membagi user menjadi
-  beberapa kelompok selera yang seimbang jumlahnya.
+matriks user x game yang di-mean-center), lalu tiap cluster dipetakan ke
+kombinasi atribut demografis tertentu. Dengan demikian tiap segmen punya
+preferensi yang khas, sehingga metode demographic benar-benar terlihat bekerja.
 
 Output: data/processed/demographics.csv
         (user_id, age_group, gender, country, is_dummy=1)
@@ -24,19 +19,20 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np
 import pandas as pd
-from sklearn.decomposition import TruncatedSVD
+from sklearn.cluster import KMeans
 from sklearn.preprocessing import normalize
 
 from app.database import get_conn
 
 SEED = 42
+N_CLUSTERS = 12
 
 AGE_GROUPS = ["13-17", "18-24", "25-34", "35-44", "45+"]
 GENDERS = ["Male", "Female", "Other"]
 COUNTRIES = ["Indonesia", "Malaysia", "Singapore", "US", "Japan", "Other"]
 
-# Kombinasi unik (age_group, gender, country) untuk tiap kuartil-pola selera.
-# Dipilih manual agar tiap segmen ramai dan kombinasi tidak kembar.
+# Kombinasi unik (age_group, gender, country) untuk tiap cluster KMeans.
+# 12 cluster -> 12 kombinasi unik.
 SEGMENTS = [
     ("13-17", "Male", "US"),
     ("13-17", "Female", "Japan"),
@@ -65,45 +61,30 @@ def main():
     X = utab.to_numpy(dtype=np.float32)
     Xc = normalize(X - X.mean(axis=1, keepdims=True))
 
-    # Komponen laten pertama menangkap pola selera terkuat. Urutkan user
-    # berdasarkan skor laten itu lalu petakan dengan kuota (quantile) ke
-    # segmen, agar tiap segmen berisi user dengan pola selera yang mirip.
-    svd = TruncatedSVD(n_components=2, random_state=SEED)
-    Z = svd.fit_transform(Xc)
-    # Pakai kombinasi utama: sudut vektor laten -> arah selera
-    angle = np.arctan2(Z[:, 1], Z[:, 0])
-    order = np.argsort(angle)
+    km = KMeans(n_clusters=N_CLUSTERS, random_state=SEED, n_init=10)
+    labels = km.fit_predict(Xc)
 
-    n_seg = len(SEGMENTS)
-    labels = np.empty(len(order), dtype=int)
-    for s in range(n_seg):
-        lo = s * len(order) // n_seg
-        hi = (s + 1) * len(order) // n_seg
-        labels[order[lo:hi]] = s
-
+    mapped = [SEGMENTS[c] for c in labels]
     out = pd.DataFrame({
         "user_id": utab.index.to_numpy(),
-        "segmen": labels,
+        "age_group": [m[0] for m in mapped],
+        "gender": [m[1] for m in mapped],
+        "country": [m[2] for m in mapped],
+        "is_dummy": 1,
     })
-    mapped = [SEGMENTS[s] for s in out["segmen"]]
-    out["age_group"] = [m[0] for m in mapped]
-    out["gender"] = [m[1] for m in mapped]
-    out["country"] = [m[2] for m in mapped]
-    out["is_dummy"] = 1
 
     path = "data/processed/demographics.csv"
-    out[["user_id", "age_group", "gender", "country", "is_dummy"]].to_csv(
-        path, index=False)
+    out.to_csv(path, index=False)
 
     print(f"Tersimpan: {path} ({len(out)} user)")
+    print("\nUkuran cluster:")
+    print(pd.Series(labels).value_counts().sort_index().to_string())
     print("\nDistribusi age_group:")
     print(out["age_group"].value_counts().sort_index().to_string())
     print("\nDistribusi gender:")
     print(out["gender"].value_counts().to_string())
     print("\nDistribusi country:")
     print(out["country"].value_counts().to_string())
-    print("\nUkuran segmen:")
-    print(out["segmen"].value_counts().sort_index().to_string())
 
 
 if __name__ == "__main__":
