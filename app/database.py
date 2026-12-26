@@ -32,6 +32,20 @@ CREATE TABLE IF NOT EXISTS seed_ratings (
 );
 CREATE INDEX IF NOT EXISTS idx_seed_game ON seed_ratings(game_id);
 CREATE INDEX IF NOT EXISTS idx_library_user ON library(user_id);
+CREATE TABLE IF NOT EXISTS seed_demographics (
+    user_id INTEGER PRIMARY KEY,
+    age_group TEXT NOT NULL,
+    gender TEXT NOT NULL,
+    country TEXT NOT NULL,
+    is_dummy INTEGER DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS user_demographics (
+    user_id INTEGER PRIMARY KEY,
+    age_group TEXT NOT NULL,
+    gender TEXT NOT NULL,
+    country TEXT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(user_id)
+);
 """
 
 
