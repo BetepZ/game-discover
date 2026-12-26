@@ -1,17 +1,38 @@
 {% extends "base.html" %}
-{% block title %}Pilih Genre - Game Discover{% endblock %}
+{% block title %}Profil Demografis - Game Discover{% endblock %}
 {% block content %}
-<div class="mx-auto" style="max-width: 760px;">
-  <h3>Pilih genre favoritmu</h3>
-  <p class="text-body-secondary">Pilih 3-5 genre untuk rekomendasi awal. Terpilih: <strong id="genre-count">0</strong>/5</p>
+<div class="mx-auto" style="max-width: 640px;">
+  <h3>Lengkapi profil demografismu</h3>
+  <p class="text-body-secondary">Isi data singkat ini supaya rekomendasi pertamamu langsung
+    sesuai. Setelah kamu memberi rating, rekomendasi akan semakin personal (collaborative).</p>
   {% if error %}<div class="alert alert-danger py-2">{{ error }}</div>{% endif %}
   <form method="post" action="/onboarding">
-    <div class="d-flex flex-wrap gap-2 mb-4">
-      {% for g in genres %}
-      <input type="checkbox" class="btn-check" name="genres" value="{{ g }}" id="g{{ loop.index }}"
-             {{ 'checked' if g in selected }}>
-      <label class="btn btn-outline-info" for="g{{ loop.index }}">{{ g }}</label>
-      {% endfor %}
+    <div class="mb-3">
+      <label class="form-label">Kelompok umur</label>
+      <select name="age_group" class="form-select" required>
+        <option value="" disabled {{ 'selected' if not selected.age_group }}>Pilih...</option>
+        {% for a in age_groups %}
+        <option value="{{ a }}" {{ 'selected' if a == selected.age_group }}>{{ a }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="mb-3">
+      <label class="form-label">Gender</label>
+      <select name="gender" class="form-select" required>
+        <option value="" disabled {{ 'selected' if not selected.gender }}>Pilih...</option>
+        {% for g in genders %}
+        <option value="{{ g }}" {{ 'selected' if g == selected.gender }}>{{ g }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="mb-4">
+      <label class="form-label">Negara</label>
+      <select name="country" class="form-select" required>
+        <option value="" disabled {{ 'selected' if not selected.country }}>Pilih...</option>
+        {% for c in countries %}
+        <option value="{{ c }}" {{ 'selected' if c == selected.country }}>{{ c }}</option>
+        {% endfor %}
+      </select>
     </div>
     <button class="btn btn-primary">Simpan &amp; Lanjut</button>
   </form>

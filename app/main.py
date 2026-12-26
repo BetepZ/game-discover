@@ -12,7 +12,8 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from app.auth import hash_password, verify_password
 from app.database import get_conn, init_db
-from app.recommender import get_user_data, load_recommender
+from app.recommender_hybrid import (
+    AGE_GROUPS, COUNTRIES, GENDERS, get_user_data, load_recommender)
 
 BASE = Path(__file__).resolve().parent
 templates = Jinja2Templates(directory=str(BASE / "templates"))
@@ -155,24 +156,43 @@ def logout(request: Request):
     return RedirectResponse("/login", status_code=303)
 
 
+def demo_options():
+    return {"age_groups": AGE_GROUPS, "genders": GENDERS, "countries": COUNTRIES}
+
+
 @app.get("/onboarding")
-def onboarding_page(request: Request, user=Depends(current_user)):
+def onboarding_page(request: Request, user=Depends(current_user),
+                    conn=Depends(db)):
+    drow = conn.execute(
+        "SELECT age_group, gender, country FROM user_demographics WHERE user_id=?",
+        (user["user_id"],)).fetchone()
+    selected = dict(drow) if drow else {"age_group": "", "gender": "", "country": ""}
     return render(request, "onboarding.html", {
-        "user": user, "genres": request.app.state.genres,
-        "selected": [g for g in (user["favorite_genres"] or "").split("|") if g],
-        "error": None})
+        "user": user, **demo_options(),
+        "selected": selected, "error": None})
 
 
 @app.post("/onboarding")
-def onboarding(request: Request, genres: list[str] = Form([]),
+def onboarding(request: Request,
+               age_group: str = Form(""), gender: str = Form(""),
+               country: str = Form(""),
                user=Depends(current_user), conn=Depends(db)):
-    valid = [g for g in genres if g in request.app.state.genres]
-    if not 3 <= len(valid) <= 5:
+    opts = demo_options()
+    valid = (age_group in opts["age_groups"]
+             and gender in opts["genders"]
+             and country in opts["countries"])
+    if not valid:
         return render(request, "onboarding.html", {
-            "user": user, "genres": request.app.state.genres, "selected": valid,
-            "error": "Pilih 3-5 genre."}, 400)
-    conn.execute("UPDATE users SET favorite_genres=? WHERE user_id=?",
-                 ("|".join(valid), user["user_id"]))
+            "user": user, **opts,
+            "selected": {"age_group": age_group, "gender": gender,
+                         "country": country},
+            "error": "Pilih kelompok umur, gender, dan negara."}, 400)
+    conn.execute(
+        "INSERT INTO user_demographics(user_id, age_group, gender, country) "
+        "VALUES (?, ?, ?, ?) "
+        "ON CONFLICT(user_id) DO UPDATE SET age_group=excluded.age_group, "
+        "gender=excluded.gender, country=excluded.country",
+        (user["user_id"], age_group, gender, country))
     conn.commit()
     return RedirectResponse("/", status_code=303)
 
@@ -181,8 +201,8 @@ def onboarding(request: Request, genres: list[str] = Form([]),
 @app.get("/")
 def home(request: Request, q: str = "", tag: str = "", page: int = 1,
          user=Depends(current_user), conn=Depends(db)):
-    ur, owned, genres = get_user_data(conn, user["user_id"])
-    if not genres and not owned:
+    ur, owned, demo = get_user_data(conn, user["user_id"])
+    if demo is None and not owned:
         return RedirectResponse("/onboarding", status_code=303)
 
     rec = request.app.state.rec
@@ -199,7 +219,7 @@ def home(request: Request, q: str = "", tag: str = "", page: int = 1,
     ids = [int(rec.gids[i])
            for i in pos[(page - 1) * PER_PAGE: page * PER_PAGE]]
 
-    rec_ids = rec.recommend_for(ur, genres, owned, k=12)
+    rec_ids = rec.recommend_for(ur, demo, owned, k=12, mode="hybrid")
     return render(request, "home.html", {
         "user": user,
         "games": fetch_games(conn, ids),

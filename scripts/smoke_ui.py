@@ -7,24 +7,26 @@ from app.main import app
 from app.database import get_conn
 
 name = f"ui_{random.randint(1000, 9999)}"
+DEMO = {"age_group": "18-24", "gender": "Male", "country": "Indonesia"}
 
 with TestClient(app) as c:
     assert "Login" in c.get("/login").text
     assert "Buat Akun" in c.get("/register").text
 
     r = c.post("/register", data={"username": name, "password": "rahasia123"})
-    assert "Pilih genre favoritmu" in r.text
-    print("1. login/register/onboarding render OK")
+    assert "Kelompok umur" in r.text
+    print("1. login/register/onboarding demografis render OK")
 
-    genres = app.state.genres[:4]
-    r = c.post("/onboarding", data={"genres": genres})
+    r = c.post("/onboarding", data=DEMO)
     assert "Recommended for You" in r.text and "Katalog Game" in r.text
-    print("2. home render OK")
+    print("2. home render OK (onboarding demografis tersimpan)")
 
-    gid = app.state.rec.recommend_for({}, "|".join(genres), k=1)[0]
+    gid = app.state.rec.recommend_for(
+        {}, (DEMO["age_group"], DEMO["gender"], DEMO["country"]),
+        k=1, mode="hybrid")[0]
     r = c.get(f"/game/{gid}")
     assert "Add to Library" in r.text and "Game Serupa" in r.text
-    print("3. detail render OK")
+    print("3. detail render OK (Game Serupa dari item-based CF)")
 
     assert c.post(f"/library/add/{gid}").json()["ok"]
     assert c.post(f"/library/rate/{gid}", data={"rating": 4}).json()["ok"]
@@ -38,6 +40,7 @@ with TestClient(app) as c:
 
 with get_conn() as conn:
     conn.execute("DELETE FROM library WHERE user_id IN (SELECT user_id FROM users WHERE username=?)", (name,))
+    conn.execute("DELETE FROM user_demographics WHERE user_id IN (SELECT user_id FROM users WHERE username=?)", (name,))
     conn.execute("DELETE FROM users WHERE username=?", (name,))
     conn.commit()
 print("SMOKE TEST LULUS (data tester dibersihkan)")
