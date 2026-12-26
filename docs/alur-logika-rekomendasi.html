@@ -1,0 +1,666 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Alur Logika Sistem Rekomendasi — Game Discover</title>
+<style>
+:root { --ink:#1c2430; --mut:#5a6675; --line:#d9e0e8; --acc:#0d6efd; --bg:#f7f9fc; }
+* { box-sizing: border-box; }
+body { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  color: var(--ink); line-height: 1.55; font-size: 10.5pt; margin: 0; }
+.cover { text-align:center; padding: 90px 24px 70px; border-bottom: 2px solid var(--line);
+  background: linear-gradient(180deg,#eef4ff 0%,#ffffff 100%); }
+.kicker { text-transform:uppercase; letter-spacing:.12em; color:var(--acc); font-weight:700; font-size:9pt; }
+.cover h1 { font-size: 30pt; margin: 8px 0 2px; }
+.cover h2 { font-size: 15pt; font-weight: 600; margin: 0 0 8px; color: var(--ink); }
+.cover .sub { color: var(--mut); }
+.cover .meta { color: var(--mut); font-size: 9pt; }
+h2 { font-size: 15pt; margin: 30px 0 6px; padding-top: 10px; border-top: 1px solid var(--line); }
+h3 { font-size: 11.5pt; margin: 18px 0 4px; color: #123; }
+p, li { font-size: 10.5pt; }
+code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 9pt;
+  background: #eef2f7; padding: 1px 4px; border-radius: 3px; }
+figure.code { margin: 8px 0 14px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+figure.code figcaption { background:#eef2f7; padding:4px 8px; font-size:8.5pt; color:var(--mut); }
+figure.code pre { margin:0; padding:10px 12px; background:#0f172a; color:#e2e8f0; overflow-x:auto;
+  font-size: 7.6pt; line-height: 1.45; }
+figure.code code { background: transparent; padding: 0; color: inherit; }
+figure.code .lines { text-align:right; font-size:7.5pt; color:var(--mut); padding:2px 8px; background:#f7f9fc; }
+figure.shot { margin: 12px 0 18px; page-break-inside: avoid; }
+figure.shot img { max-width: 100%; border: 1px solid var(--line); border-radius: 6px; }
+figure.shot figcaption { font-size: 8.5pt; color: var(--mut); margin-top: 4px; }
+table { width:100%; border-collapse: collapse; margin: 8px 0 14px; font-size: 9.5pt; }
+th, td { border: 1px solid var(--line); padding: 5px 8px; text-align: left; vertical-align: top; }
+th { background: #eef2f7; }
+.callout { background:#f0f7ff; border-left: 4px solid var(--acc); padding: 8px 12px;
+  margin: 10px 0; font-size: 9.8pt; border-radius: 0 6px 6px 0; }
+pre.formula { background:#0f172a; color:#e2e8f0; padding:10px 14px; border-radius:6px;
+  font-size: 10pt; text-align:center; }
+.flow pre { border: 1px dashed var(--line); border-radius: 6px; padding: 10px 14px;
+  background: #fbfcfe; font-size: 8pt; line-height: 1.5; }
+@page { size: A4; margin: 14mm 13mm; }
+h2 { page-break-after: avoid; }
+h3 { page-break-after: avoid; }
+@media print { figure.code pre { white-space: pre-wrap; word-break: break-word; } }
+</style>
+</head>
+<body>
+
+<header class="cover">
+  <div class="kicker">Tugas Sistem Rekomendasi</div>
+  <h1>Game Discover</h1>
+  <h2>Alur Logika Sistem Rekomendasi Hybrid</h2>
+  <p class="sub">Demographic Filtering + Collaborative Filtering (Item-based &amp; Model-based SVD)</p>
+  <p class="meta">Dokumen pendamping penjelasan &mdash; dari data, perhitungan skor, sampai tampilan halaman.</p>
+</header>
+
+<h2 id="pendahuluan">1. Tujuan Dokumen &amp; Gambaran Besar</h2>
+<p>Dokumen ini menjelaskan <strong>logika</strong> sistem rekomendasi pada proyek
+Game Discover dari awal sampai akhir: data apa yang masuk, perhitungan apa yang
+terjadi, dan bagaimana hasilnya muncul di halaman. Fokusnya adalah
+<em>alur logika dan baris kode</em>, bukan kualitas data nyatanya.</p>
+<p>Secara garis besar, sistem memakai pendekatan <strong>hybrid</strong> yang
+menggabungkan tiga komponen:</p>
+<ol>
+  <li><strong>Demographic Filtering</strong> &mdash; menebak selera dari atribut
+    user (kelompok umur, gender, negara). Dipakai terutama saat user baru
+    (<em>cold start</em>, belum punya rating).</li>
+  <li><strong>Item-based Collaborative Filtering</strong> &mdash; menebak selera
+    dari kemiripan antar-game berdasarkan pola rating bersama. Juga dipakai untuk
+    bagian <em>"Game Serupa"</em> di halaman detail.</li>
+  <li><strong>Model-based Collaborative Filtering (SVD)</strong> &mdash;
+    menangkap pola laten global dari matriks rating.</li>
+</ol>
+<p>Ketiga skor digabung dengan <strong>bobot adaptif</strong> yang berubah
+sesuai banyaknya rating yang sudah diberikan user: makin banyak rating, makin
+dominan sinyal collaborative.</p>
+
+<div class="callout">
+  <strong>Catatan penting tentang kode lama.</strong>
+  Kode <em>content-based</em> (TF-IDF pada tags) tidak dihapus. Itu masih tersimpan
+  di <code>app/recommender.py</code> dan salinannya di folder <code>backup_cb/</code>
+  sebagai referensi. Sistem yang berjalan sekarang memakai
+  <code>app/recommender_hybrid.py</code>.
+</div>
+
+<h3>Peta file yang terlibat</h3>
+<table><thead><tr><th>File</th><th>Peran dalam alur</th></tr></thead><tbody><tr><td><code>app/database.py</code></td><td>Skema tabel SQLite: <code>games</code>, <code>users</code>, <code>library</code>, <code>seed_ratings</code>, <code>seed_demographics</code>, <code>user_demographics</code>.</td></tr><tr><td><code>data/processed/demographics.csv</code></td><td>Data demografis dummy untuk 5.000 user dataset (seed).</td></tr><tr><td><code>scripts/generate_demographics.py</code></td><td>Membuat data demografis dummy: KMeans pada pola rating, lalu tiap cluster dipetakan ke satu segmen (umur, gender, negara).</td></tr><tr><td><code>scripts/seed_demographics.py</code></td><td>Mengisi tabel <code>seed_demographics</code> secara aditif dari CSV.</td></tr><tr><td><code>app/recommender_hybrid.py</code></td><td>Inti perhitungan: Demographic, Item-based CF, SVD, Hybrid, <code>similar_games</code>.</td></tr><tr><td><code>app/main.py</code></td><td>Route web: onboarding demografis, home (memanggil <code>recommend_for</code>), detail (memanggil <code>similar_games</code>), library.</td></tr><tr><td><code>app/templates/</code></td><td>Tampilan Jinja2: <code>onboarding.html</code>, <code>home.html</code>, <code>detail.html</code>, <code>library.html</code>.</td></tr><tr><td><code>scripts/evaluate.py</code></td><td>Evaluasi offline Precision@10 dan Recall@10 untuk 5 mode.</td></tr></tbody></table>
+<h2 id="alur">2. Alur Logika dari Awal sampai Akhir</h2>
+<p>Ada dua jalur yang perlu dibedakan: <strong>saat server menyala</strong>
+(model dibangun) dan <strong>saat user membuka halaman</strong> (rekomendasi
+dihitung untuk user itu).</p>
+
+<div class="flow">
+<pre>
+[1] data/processed/*.csv ──seed──▶ SQLite gamediscover.db
+        (games, seed_ratings, seed_demographics, user_demographics, library)
+                            │
+[2] server start (lifespan) ▼
+        load_recommender()  ──▶  HybridRecommender(...)
+        bangun: pop, R (residual), item_sim, SVD, tabel segmen demografis
+                            │
+[3] user buka halaman (GET / atau GET /game/{id}) ▼
+        get_user_data(user) ──▶ (ur, owned, demo)
+        home:   rec.recommend_for(ur, demo, owned, k=12, mode="hybrid")
+        detail: rec.similar_games(game_id, 6)
+                            │
+[4] render HTML ──▶ tulisan "Recommended for You" / "Game Serupa"
+</pre>
+</div>
+
+<h3>2.1 Saat server menyala &mdash; model dibangun</h3>
+<p><code>lifespan</code> di <code>app/main.py</code> memanggil
+<code>load_recommender()</code>. Fungsi itu membaca 5 tabel lalu membangun objek
+<code>HybridRecommender</code> yang berisi semua pra-perhitungan.</p>
+<figure class='code'><figcaption>app/main.py — lifespan (startup)</figcaption><pre><code>async def lifespan(app):
+    init_db()
+    rec = load_recommender()
+    app.state.rec = rec
+    app.state.pop_order = np.argsort(-rec.pop).tolist()
+    counts = {}
+    for s in rec.games[&quot;tags&quot;].fillna(&quot;&quot;):
+        for t in s.split(&quot;|&quot;):
+            if t:
+                counts[t] = counts.get(t, 0) + 1
+    app.state.genres = [t for t, _ in sorted(
+        counts.items(), key=lambda x: -x[1])[:N_GENRES]]
+    yield</code></pre><div class='lines'>baris 26–38</div></figure><figure class='code'><figcaption>app/recommender_hybrid.py — load_recommender()</figcaption><pre><code>def load_recommender():
+    from app.database import get_conn
+    with get_conn() as conn:
+        games = pd.read_sql(
+            &quot;SELECT game_id, title, tags, positive_ratio FROM games&quot;, conn)
+        seed = pd.read_sql(
+            &quot;SELECT user_id, game_id, rating FROM seed_ratings&quot;, conn)
+        lib = pd.read_sql(
+            &quot;SELECT user_id, game_id, rating FROM library WHERE rating IS NOT NULL&quot;, conn)
+        seed_demo = pd.read_sql(
+            &quot;SELECT user_id, age_group, gender, country FROM seed_demographics&quot;, conn)
+        user_demo = pd.read_sql(
+            &quot;SELECT user_id, age_group, gender, country FROM user_demographics&quot;, conn)
+
+    lib[&quot;user_id&quot;] = -lib[&quot;user_id&quot;]  # hindari bentrok id dengan user dataset
+    ratings = pd.concat([seed, lib], ignore_index=True)
+    return HybridRecommender(games, ratings, seed_demo, user_demo)</code></pre><div class='lines'>baris 352–368</div></figure>
+<p>Perhatikan baris <code>lib["user_id"] = -lib["user_id"]</code>: id user web
+yang memberi rating di <code>library</code> dinegasikan supaya tidak bentrok
+dengan id user dataset (<code>seed_ratings</code>). Setelah itu, rating seed dan
+rating web digabung menjadi satu matriks rating untuk collaborative filtering.</p>
+
+<h3>2.2 Saat user membuka halaman &mdash; rekomendasi dihitung</h3>
+<p>Di route <code>home</code> (<code>GET /</code>), data user diambil lewat
+<code>get_user_data(conn, user_id)</code> yang mengembalikan tiga hal:</p>
+<ul>
+  <li><code>ur</code> &mdash; dict <code>{game_id: rating}</code> dari library user (hanya yang sudah dirating);</li>
+  <li><code>owned</code> &mdash; himpunan semua game yang ada di library (sudah dimiliki);</li>
+  <li><code>demo</code> &mdash; tuple <code>(age_group, gender, country)</code> dari tabel <code>user_demographics</code>, atau <code>None</code> bila belum diisi.</li>
+</ul>
+<figure class='code'><figcaption>app/recommender_hybrid.py — get_user_data()</figcaption><pre><code>def get_user_data(conn, user_id):
+    &quot;&quot;&quot;Ambil data user web: rating, owned, dan demografis (age, gender, country).&quot;&quot;&quot;
+    rows = conn.execute(
+        &quot;SELECT game_id, rating FROM library WHERE user_id=?&quot;, (user_id,)).fetchall()
+    ur = {r[&quot;game_id&quot;]: r[&quot;rating&quot;] for r in rows if r[&quot;rating&quot;]}
+    owned = {r[&quot;game_id&quot;] for r in rows}
+    drow = conn.execute(
+        &quot;SELECT age_group, gender, country FROM user_demographics WHERE user_id=?&quot;,
+        (user_id,)).fetchone()
+    demo = (drow[&quot;age_group&quot;], drow[&quot;gender&quot;], drow[&quot;country&quot;]) if drow else None
+    return ur, owned, demo</code></pre><div class='lines'>baris 371–381</div></figure><figure class='code'><figcaption>app/main.py — route home: memanggil recommend_for</figcaption><pre><code>def home(request: Request, q: str = &quot;&quot;, tag: str = &quot;&quot;, page: int = 1,
+         user=Depends(current_user), conn=Depends(db)):
+    ur, owned, demo = get_user_data(conn, user[&quot;user_id&quot;])
+    if demo is None and not owned:
+        return RedirectResponse(&quot;/onboarding&quot;, status_code=303)
+
+    rec = request.app.state.rec
+    mask = np.ones(len(rec.games), dtype=bool)
+    if q:
+        mask &amp;= rec.games[&quot;title&quot;].str.contains(
+            q, case=False, regex=False).to_numpy()
+    if tag:
+        mask &amp;= rec.games[&quot;tags&quot;].fillna(&quot;&quot;).apply(
+            lambda s: tag in s.split(&quot;|&quot;)).to_numpy()
+    pos = [i for i in request.app.state.pop_order if mask[i]]
+    pages = max(1, -(-len(pos) // PER_PAGE))
+    page = min(max(page, 1), pages)
+    ids = [int(rec.gids[i])
+           for i in pos[(page - 1) * PER_PAGE: page * PER_PAGE]]
+
+    rec_ids = rec.recommend_for(ur, demo, owned, k=12, mode=&quot;hybrid&quot;)
+    return render(request, &quot;home.html&quot;, {
+        &quot;user&quot;: user,
+        &quot;games&quot;: fetch_games(conn, ids),
+        &quot;recommended&quot;: fetch_games(conn, rec_ids),
+        &quot;owned_ids&quot;: sorted(owned),
+        &quot;q&quot;: q, &quot;tag&quot;: tag, &quot;page&quot;: page, &quot;pages&quot;: pages, &quot;total&quot;: len(pos),</code></pre><div class='lines'>baris 202–228</div></figure>
+<p>Jika user belum punya data demografis <em>dan</em> belum punya game di
+library, ia diarahkan ke <code>/onboarding</code> (baris 205–206).
+Sebaliknya bila sudah mengisi, baris <code>rec.recommend_for(...)</code>
+menghitung 12 game teratas yang dirender sebagai bagian
+<strong>"Recommended for You"</strong> di <code>home.html</code>.</p>
+
+<h2 id="data">3. Data yang Masuk ke Sistem</h2>
+<p>Dataset hasil sampling Kaggle terdiri dari 1.994 game, 5.000 user, dan
+52.293 rating. Untuk sistem rekomendasi ada tiga kelompok data:</p>
+<table><thead><tr><th>Tabel</th><th>Kolom kunci</th><th>Dipakai untuk</th></tr></thead><tbody><tr><td><code>games</code></td><td>game_id, title, tags, positive_ratio</td><td>Katalog, <code>quality</code> (pecah seri), filter tag/navbar.</td></tr><tr><td><code>seed_ratings</code></td><td>user_id, game_id, rating</td><td>Matriks rating dataset (kolaboratif) + popularitas.</td></tr><tr><td><code>seed_demographics</code></td><td>user_id, age_group, gender, country, is_dummy</td><td>Data demografis user dataset (dummy sintetis).</td></tr><tr><td><code>user_demographics</code></td><td>user_id, age_group, gender, country</td><td>Data demografis user web (isian onboarding).</td></tr><tr><td><code>library</code></td><td>user_id, game_id, rating</td><td>Game milik user web; ratingnya masuk ke <code>ur</code> dan ke matriks rating.</td></tr></tbody></table>
+<h3>3.1 Data demografis dummy untuk user dataset</h3>
+<p>Dataset asli tidak punya kolom umur/gender/negara. Karena itu
+<code>scripts/generate_demographics.py</code> membuat data dummy yang
+<strong>sengaja dikorelasikan dengan selera</strong>: user dikelompokkan dengan
+KMeans (k=12, seed 42) berdasarkan pola rating-nya, lalu tiap cluster dipetakan
+ke satu kombinasi <code>(age_group, gender, country)</code> yang unik. Hasilnya
+tiap segmen punya preferensi yang khas sehingga metode demographic terlihat
+bekerja. Kolom <code>is_dummy = 1</code> menandai bahwa ini data sintetis.</p>
+
+<h3>3.2 Matriks yang dibentuk</h3>
+<p>Di dalam <code>HybridRecommender.__init__</code> empat struktur utama dibuat
+sekali di awal (pra-perhitungan):</p>
+<ol>
+  <li><strong>Popularitas</strong> <code>self.pop</code> &mdash; <code>ln(1 + jumlah rating ≥ 4)</code> per game, diskala 0–1.</li>
+  <li><strong>Matriks residual</strong> <code>self.R</code> &mdash; <code>rating − mean(user)</code>, disimpan sparse (CSR) ukuran <em>user × item</em>.</li>
+  <li><strong>Item similarity</strong> <code>self.item_sim</code> &mdash; cosine co-occurrence biner antar-item + shrinkage.</li>
+  <li><strong>Faktor SVD</strong> <code>self.user_factors</code>, <code>self.item_factors</code> &mdash; hasil <code>svds</code> pada <code>R</code> (16 faktor).</li>
+</ol>
+<figure class='code'><figcaption>HybridRecommender.__init__: indeks, popularitas, residual, SVD, item similarity</figcaption><pre><code>class HybridRecommender:
+    def __init__(self, games, ratings, seed_demographics, user_demographics=None):
+        self.games = games.reset_index(drop=True)
+        self.gids = self.games[&quot;game_id&quot;].to_numpy()
+        self.idx = {int(g): i for i, g in enumerate(self.gids)}
+        self.n_items = len(self.gids)
+
+        self.quality = self.games[&quot;positive_ratio&quot;].fillna(
+            0).to_numpy(dtype=np.float32) / 100.0
+
+        # Data rating: buang duplikat (user, game), hanya game yang ada di katalog.
+        r = ratings.drop_duplicates([&quot;user_id&quot;, &quot;game_id&quot;]).copy()
+        r = r[r[&quot;game_id&quot;].isin(self.idx)]
+        if len(r) == 0:
+            r = pd.DataFrame({&quot;user_id&quot;: [], &quot;game_id&quot;: [], &quot;rating&quot;: []})
+
+        self.uidx = {int(u): i for i, u in enumerate(r[&quot;user_id&quot;].unique())}
+        self.n_users = max(len(self.uidx), 1)
+
+        ui = r[&quot;user_id&quot;].map(self.uidx).to_numpy(dtype=np.int64)
+        ii = r[&quot;game_id&quot;].map(self.idx).to_numpy(dtype=np.int64)
+        rv = r[&quot;rating&quot;].to_numpy(dtype=np.float32)
+
+        # ---------- popularitas: ln(1 + jumlah rating &gt;= 4), skala 0-1 ----------
+        high = rv &gt;= 4
+        pop = np.bincount(ii[high], minlength=self.n_items).astype(np.float32)
+        self.pop = np.log1p(pop) / max(float(np.log1p(pop).max()), 1e-9)
+
+        # ---------- mean per user &amp; matriks residual ----------
+        self.global_mean = float(rv.mean()) if len(rv) else 3.0
+        sum_u = np.bincount(ui, weights=rv, minlength=self.n_users)
+        cnt_u = np.bincount(ui, minlength=self.n_users)
+        self.user_mean = np.where(
+            cnt_u &gt; 0, sum_u / np.maximum(cnt_u, 1), self.global_mean
+        ).astype(np.float32)
+
+        resid = rv - self.user_mean[ui]
+        self.R = csr_matrix((resid, (ui, ii)),
+                            shape=(self.n_users, self.n_items),
+                            dtype=np.float32)
+
+        # ---------- SVD pada matriks residual ----------
+        self.user_factors = np.zeros((self.n_users, SVD_FACTORS), dtype=np.float32)
+        self.item_factors = np.zeros((self.n_items, SVD_FACTORS), dtype=np.float32)
+        if len(rv) &gt; 0:
+            k = min(SVD_FACTORS, max(1, min(self.n_users, self.n_items) - 1))
+            try:
+                u, s, vt = svds(self.R, k=k)
+                order = np.argsort(-s)
+                u = u[:, order] * s[order]
+                vt = vt[order, :]
+                self.user_factors = u.astype(np.float32)
+                self.item_factors = vt.T.astype(np.float32)
+            except Exception:
+                pass
+
+        # ---------- item-based CF: cosine co-occurrence (biner) ----------
+        # Pola &quot;item mana dirating bersama oleh user yang sama&quot; -- murni dari
+        # rating, bukan dari tags. B = matriks biner user x item.
+        B = csr_matrix((np.ones(len(rv), dtype=np.float32), (ui, ii)),
+                       shape=(self.n_users, self.n_items), dtype=np.float32)
+        # co[i, j] = jumlah user yang merating item i dan item j
+        self.co = np.asarray((B.T @ B).toarray(), dtype=np.float32)
+        pop_item = np.diag(self.co).copy()          # jumlah rating per item
+        norms = np.sqrt(np.maximum(pop_item, 1e-9))
+        # cosine biner: co_ij / (|i|^0.5 |j|^0.5), lalu shrinkage keyakinan
+        S = self.co / (np.outer(norms, norms) + 1e-9)
+        S = S * (self.co / (self.co + IB_SHRINK))
+        self.item_sim = S.astype(np.float32)
+        self.item_norms = pop_item                   # dipakai utk cek item kosong
+
+        # ---------- demographic ----------
+        self._build_demographics(r, seed_demographics, user_demographics)</code></pre><div class='lines'>baris 63–135</div></figure>
+<p>Penjelasan singkat baris kunci:</p>
+<ul>
+  <li><strong>baris 86–89</strong> &mdash; popularitas: hanya rating ≥ 4 yang dihitung, di-<code>log1p</code> lalu dibagi nilai maksimum sehingga rentangnya 0–1.</li>
+  <li><strong>baris 91–102</strong> &mdash; mean tiap user dihitung, lalu residual <code>rating − user_mean</code> masuk ke <code>self.R</code> (CSR sparse).</li>
+  <li><strong>baris 104–117</strong> &mdash; SVD: <code>svds(self.R, k=16)</code>; <code>u*s</code> menjadi faktor user, <code>vt.T</code> faktor item.</li>
+  <li><strong>baris 119–132</strong> &mdash; item-based: <code>B</code> adalah matriks biner user×item; <code>B.T @ B</code> = jumlah user yang merating kedua game (<code>co</code>); cosine biner lalu dikali shrinkage <code>co / (co + 10)</code>.</li>
+</ul>
+
+<h3>3.3 Statistik per segmen demografis</h3>
+<p><code>_build_demographics</code> menempelkan atribut demografis ke setiap
+rating, lalu menghitung <strong>jumlah bobot positif <code>max(rating − 2, 0)</code></strong>
+per segmen dan per game. Rating 1–2 tidak menyumbang; rating 3–5 menyumbang 1–3.</p>
+<figure class='code'><figcaption>_build_demographics: memetakan user → (age, gender, country) dan tabel segmen</figcaption><pre><code>    def _build_demographics(self, ratings, seed_demo, user_demo):
+        &quot;&quot;&quot;Pra-hitung statistik rating per segmen (age, gender, country).&quot;&quot;&quot;
+        r = ratings[[&quot;user_id&quot;, &quot;game_id&quot;, &quot;rating&quot;]].copy()
+
+        demo_map = {}
+        if seed_demo is not None and len(seed_demo):
+            for row in seed_demo.itertuples(index=False):
+                demo_map[int(row.user_id)] = (
+                    row.age_group, row.gender, row.country)
+        if user_demo is not None and len(user_demo):
+            for row in user_demo.itertuples(index=False):
+                demo_map[int(row.user_id)] = (
+                    row.age_group, row.gender, row.country)
+
+        self.demo_map = demo_map
+        lookup = lambda u: demo_map.get(int(u), (None, None, None))
+        r[&quot;age&quot;] = r[&quot;user_id&quot;].map(lambda u: lookup(u)[0])
+        r[&quot;gender&quot;] = r[&quot;user_id&quot;].map(lambda u: lookup(u)[1])
+        r[&quot;country&quot;] = r[&quot;user_id&quot;].map(lambda u: lookup(u)[2])
+
+        def seg_table(cols):
+            &quot;&quot;&quot;dict[(key, game_id)] -&gt; skor bobot positif (rating-2)+ segmen.&quot;&quot;&quot;
+            g = r.dropna(subset=cols).groupby(cols + [&quot;game_id&quot;])[&quot;rating&quot;]
+            w = np.maximum(g.sum() - 2.0 * g.count(), 0.0)
+            return {k: float(v) for k, v in w.items()}
+
+        self.seg_age = seg_table([&quot;age&quot;])
+        self.seg_gender = seg_table([&quot;gender&quot;])
+        self.seg_country = seg_table([&quot;country&quot;])</code></pre><div class='lines'>baris 140–168</div></figure>
+<h2 id="komponen">4. Tiga Komponen Skor</h2>
+<p>Semua komponen menghasilkan <strong>vektor skor 0–1 sepanjang jumlah game</strong>
+(1.994 angka). Yang berbeda hanya cara mengisinya.</p>
+
+<h3>4.1 Demographic Filtering &mdash; <code>_demo_scores()</code></h3>
+<p>Untuk user dengan atribut <code>(age, gender, country)</code>:</p>
+<ol>
+  <li>Ambil skor mentah segmen untuk tiap atribut (age, gender, country) dari tabel segmen, normalisasi tiap segmen 0–1 (<code>_seg_scores</code>).</li>
+  <li>Gabung dengan bobot <strong>age 0.5, gender 0.25, country 0.25</strong>.</li>
+  <li>Bila salah satu atribut tidak ada, bobot dinormalisasi atas atribut yang tersedia (fallback bertingkat).</li>
+  <li>Normalisasi hasil gabungan ke 0–1.</li>
+  <li>Bila user tidak punya demografis sama sekali → <code>return self.pop</code> (fallback popularitas).</li>
+</ol>
+<figure class='code'><figcaption>_seg_scores() dan _demo_scores()</figcaption><pre><code>    def _seg_scores(self, table, key):
+        &quot;&quot;&quot;Skor mentah satu segmen (jumlah bobot positif per game).&quot;&quot;&quot;
+        scores = np.zeros(self.n_items, dtype=np.float32)
+        hit = 0
+        for gid, i in self.idx.items():
+            v = table.get((key, gid))
+            if v is None or v &lt;= 0:
+                continue
+            scores[i] = v
+            hit += 1
+        if hit == 0:
+            return None
+        mx = float(scores.max())
+        if mx &gt; 0:
+            scores = scores / mx
+        return scores
+
+    def _demo_scores(self, demo):
+        &quot;&quot;&quot;Skor demographic untuk user dengan atribut (age, gender, country).&quot;&quot;&quot;
+        if demo is None or any(x is None for x in demo):
+            return self.pop.copy()  # tanpa data demografis -&gt; fallback popularitas
+
+        age, gender, country = demo
+        parts = []
+        for table, key, w in (
+            (self.seg_age, age, W_AGE),
+            (self.seg_gender, gender, W_GENDER),
+            (self.seg_country, country, W_COUNTRY),
+        ):
+            sc = self._seg_scores(table, key)
+            if sc is not None:
+                parts.append((sc, w))
+
+        if not parts:
+            return self.pop.copy()
+
+        # Gabungkan dengan bobot; bobot dinormalisasi atas komponen yang tersedia
+        # agar fallback bertingkat tetap adil (mis. hanya age yang tersedia).
+        total_w = sum(w for _, w in parts)
+        combined = np.zeros(self.n_items, dtype=np.float32)
+        for sc, w in parts:
+            combined += (w / total_w) * sc
+
+        mx = float(combined.max())
+        if mx &gt; 0:
+            combined = combined / mx
+        return combined.astype(np.float32)</code></pre><div class='lines'>baris 170–216</div></figure>
+<h3>4.2 Item-based CF &mdash; <code>_ib_scores()</code></h3>
+<p>Diberi <code>ur = {game_id: rating}</code> milik user:</p>
+<ol>
+  <li>Bobot tiap game yang dirating = <code>max(rating − 2, 0)</code>. Bila semua bobot nol, bobot disamakan 1.</li>
+  <li>Skor tiap game target = jumlah <code>bobot_k × item_sim[target, k]</code> atas game <em>k</em> yang dirating user &mdash; yaitu seberapa mirip game target dengan game-game yang disukai user.</li>
+  <li>Normalisasi 0–1.</li>
+</ol>
+<p>Kemiripan item-item sepenuhnya dari pola rating (bukan tags): dua game mirip
+bila banyak user yang sama merating keduanya. Faktor shrinkage
+<code>co/(co+10)</code> meredam pasangan game yang co-rating-nya sedikit.</p>
+<figure class='code'><figcaption>_ib_scores(): skor item-based dari co-occurrence cosine</figcaption><pre><code>    def _ib_scores(self, ur):
+        &quot;&quot;&quot;Prediksi skor item-based untuk user {game_id: rating}.
+
+        Skor target = jumlah (dibobot) cosine co-occurrence antara item target
+        dan item yang dirating user. Bobot dari keyakinan rating positif
+        max(rating - 2, 0) agar rating rendah tidak ikut mendorong.
+        &quot;&quot;&quot;
+        if not ur:
+            return np.zeros(self.n_items, dtype=np.float32)
+
+        item_ids, vals = [], []
+        for g, rating in ur.items():
+            i = self.idx.get(int(g))
+            if i is not None and rating is not None:
+                item_ids.append(i)
+                vals.append(float(rating))
+        if not item_ids:
+            return np.zeros(self.n_items, dtype=np.float32)
+
+        w = np.maximum(np.asarray(vals, dtype=np.float32) - 2.0, 0.0)
+        if w.sum() &lt;= 0:
+            w = np.ones_like(w)
+
+        # sim[target] = sum_k w_k * item_sim[target, k]
+        sim = self.item_sim[item_ids].T @ w        # n_items
+        s = np.asarray(sim, dtype=np.float32)
+        mx = float(s.max())
+        if mx &gt; 0:
+            s = s / mx
+        return s</code></pre><div class='lines'>baris 221–250</div></figure>
+<h3>4.3 Model-based CF (SVD) &mdash; <code>_svd_scores()</code></h3>
+<p>Prediksi rating semua game untuk user = <code>user_mean + item_factors · user_factor</code>.
+Ada tiga kemungkinan masukan:</p>
+<ul>
+  <li><code>uid</code> ada di indeks user model (user dataset) → pakai faktor user baris itu;</li>
+  <li>tidak ada <code>uid</code> tapi ada <code>ur</code> (user web) → faktor user dihitung dari
+    <code>(rating − mean) @ item_factors[item yang dirating]</code>;</li>
+  <li>tidak ada keduanya → fallback popularitas.</li>
+</ul>
+<p>Hasilnya dinormalisasi 0–1.</p>
+<figure class='code'><figcaption>_svd_scores(): prediksi rating dari faktor laten SVD</figcaption><pre><code>    def _svd_scores(self, ur, uid=None):
+        &quot;&quot;&quot;Prediksi rating SVD untuk semua item, dinormalisasi 0-1.&quot;&quot;&quot;
+        if uid is not None and int(uid) in self.uidx:
+            row = self.uidx[int(uid)]
+            pred = self.user_mean[row] + self.item_factors @ self.user_factors[row]
+        elif ur:
+            item_ids, vals = [], []
+            for g, rating in ur.items():
+                i = self.idx.get(int(g))
+                if i is not None and rating is not None:
+                    item_ids.append(i)
+                    vals.append(float(rating))
+            if not item_ids:
+                return self.pop.copy()
+            vals = np.asarray(vals, dtype=np.float32)
+            mean_u = float(vals.mean())
+            u_fac = (vals - mean_u) @ self.item_factors[item_ids]
+            pred = mean_u + self.item_factors @ u_fac
+        else:
+            return self.pop.copy()
+
+        pred = np.asarray(pred, dtype=np.float32)
+        mn, mx = float(pred.min()), float(pred.max())
+        if mx &gt; mn:
+            pred = (pred - mn) / (mx - mn)
+        return pred</code></pre><div class='lines'>baris 284–309</div></figure>
+<h2 id="hybrid">5. Hybrid: Menggabungkan Ketiganya</h2>
+<p>Fungsi <code>recommend_for</code> adalah pintu masuk semua mode
+(<code>pop</code>, <code>demo</code>, <code>ib</code>, <code>svd</code>,
+<code>hybrid</code>). Untuk mode <code>hybrid</code>:</p>
+<pre class="formula">skor = w_demo × demo + w_ib × item_cf + w_svd × sdv + GAMMA × kualitas</pre>
+<p>Bobot <code>(w_demo, w_ib, w_svd)</code> berubah sesuai <strong>banyaknya rating
+user</strong> &mdash; inilah mekanisme mengatasi <em>cold start</em>:</p>
+<table><thead><tr><th>Jumlah rating user (&lt;code&gt;len(ur)&lt;/code&gt;)</th><th>w_demo</th><th>w_ib</th><th>w_svd</th><th>Pengertian</th></tr></thead><tbody><tr><td>0 (cold start)</td><td>1.00</td><td>0.00</td><td>0.00</td><td>100% demographic — belum ada interaksi.</td></tr><tr><td>1–4</td><td>0.60</td><td>0.25</td><td>0.15</td><td>Demographic masih dominan, CF mulai masuk.</td></tr><tr><td>≥ 5</td><td>0.15</td><td>0.70</td><td>0.15</td><td>CF dominan, demographic jadi pendukung.</td></tr></tbody></table><figure class='code'><figcaption>Konstanta bobot &amp; _hybrid_weights()</figcaption><pre><code># ---------- bobot hybrid adaptif (per jumlah rating user) ----------
+# Kandidat ini dipilih lewat split validasi terpisah di scripts/evaluate.py
+# (bukan pada test) agar tidak overfit ke data uji.
+W_COLD = (1.0, 0.0, 0.0)      # 0 rating: 100% demographic (cold start)
+W_FEW = (0.6, 0.25, 0.15)     # 1-4 rating: demographic masih dominan
+W_RICH = (0.15, 0.70, 0.15)   # &gt;= 5 rating: CF dominan, demographic pendukung
+
+# Tie-breaker kecil: popularitas &amp; kualitas
+BETA = 0.05
+GAMMA = 0.02
+
+
+def _hybrid_weights(n_ratings):
+    &quot;&quot;&quot;Bobot (demo, ib, svd) berdasarkan jumlah rating user.&quot;&quot;&quot;
+    if n_ratings &lt;= 0:
+        return W_COLD
+    if n_ratings &lt; 5:
+        return W_FEW
+    return W_RICH</code></pre><div class='lines'>baris 42–60</div></figure><figure class='code'><figcaption>recommend_for(): semua mode dan seleksi top-k</figcaption><pre><code>    def recommend_for(self, ur, demo=None, owned=None, uid=None,
+                      k=12, mode=&quot;hybrid&quot;):
+        &quot;&quot;&quot;Rekomendasi untuk user.
+
+        ur    : {game_id: rating} milik user
+        demo  : (age_group, gender, country) atau None
+        owned : set game_id yang sudah dimiliki (dikeluarkan dari hasil)
+        uid   : user_id (opsional, agar profil SVD bisa langsung dipakai)
+        mode  : &quot;pop&quot; | &quot;demo&quot; | &quot;ib&quot; | &quot;svd&quot; | &quot;hybrid&quot;
+        &quot;&quot;&quot;
+        ur = ur or {}
+        owned = set(owned or ()) | set(ur)
+
+        if mode == &quot;pop&quot;:
+            score = self.pop.copy()
+        elif mode == &quot;demo&quot;:
+            score = self._demo_scores(demo)
+        elif mode == &quot;ib&quot;:
+            score = self._ib_scores(ur) + BETA * self.pop
+        elif mode == &quot;svd&quot;:
+            score = self._svd_scores(ur, uid) + BETA * self.pop
+        else:  # hybrid
+            w_demo, w_ib, w_svd = _hybrid_weights(len(ur))
+            score = (w_demo * self._demo_scores(demo)
+                     + w_ib * self._ib_scores(ur)
+                     + w_svd * self._svd_scores(ur, uid))
+
+        score = score + GAMMA * self.quality
+
+        for g in owned:
+            i = self.idx.get(int(g))
+            if i is not None:
+                score[i] = -np.inf
+
+        order = np.argsort(-score)
+        return [int(self.gids[i]) for i in order[:k]]</code></pre><div class='lines'>baris 314–349</div></figure>
+<p>Beberapa detail penting di <code>recommend_for</code>:</p>
+<ul>
+  <li><strong>baris 325</strong> — <code>owned = set(owned) | set(ur)</code>: game yang sudah dimiliki <em>atau</em> sudah dirating dikeluarkan.</li>
+  <li><strong>baris 336</strong> — bobot hybrid dipilih lewat <code>_hybrid_weights(len(ur))</code>.</li>
+  <li><strong>baris 341</strong> — pecah seri kecil: <code>GAMMA × quality</code> (persentase ulasan positif / 100).</li>
+  <li><strong>baris 343–346</strong> — game owned diberi skor <code>-inf</code> supaya tidak mungkin muncul.</li>
+  <li><strong>baris 348–349</strong> — urutkan skor menurun, ambil <code>k</code> teratas, kembalikan <code>game_id</code>-nya.</li>
+</ul>
+
+<h2 id="serupa">6. Game Serupa (Halaman Detail)</h2>
+<p>Halaman <code>GET /game/{game_id}</code> memanggil
+<code>rec.similar_games(game_id, 6)</code>. Fungsinya:</p>
+<ol>
+  <li>Ambil baris <code>item_sim[i]</code> untuk game yang dibuka &mdash; skor kemiripan ke semua game.</li>
+  <li>Kosongkan game itu sendiri (<code>-inf</code>), urutkan menurun.</li>
+  <li>Ambil 6 teratas yang skornya &gt; 0; bila kurang, lengkapi dengan popularitas.</li>
+</ol>
+<figure class='code'><figcaption>similar_games(): kemiripan berbasis item-based CF</figcaption><pre><code>    def similar_games(self, game_id, k=6):
+        &quot;&quot;&quot;Top-k game paling mirip berdasarkan item-based CF (co-occurrence).&quot;&quot;&quot;
+        if game_id not in self.idx:
+            return []
+        i = self.idx[int(game_id)]
+        if self.item_norms[i] &lt;= 0:
+            # item belum punya rating -&gt; fallback popularitas
+            out = []
+            for j in np.argsort(-self.pop):
+                if int(self.gids[j]) != int(game_id):
+                    out.append(int(self.gids[j]))
+                if len(out) &gt;= k:
+                    break
+            return out
+        sim = self.item_sim[i].copy()
+        sim[i] = -np.inf
+        order = np.argsort(-sim)
+        out = [int(self.gids[j]) for j in order[:k] if np.isfinite(sim[j]) and sim[j] &gt; 0]
+        if len(out) &lt; k:
+            seen = set(out) | {int(game_id)}
+            for j in np.argsort(-self.pop):
+                g = int(self.gids[j])
+                if g not in seen:
+                    out.append(g)
+                    seen.add(g)
+                if len(out) &gt;= k:
+                    break
+        return out</code></pre><div class='lines'>baris 252–279</div></figure><figure class='code'><figcaption>app/main.py — route detail memanggil similar_games</figcaption><pre><code>def detail(game_id: int, request: Request, user=Depends(current_user), conn=Depends(db)):
+    g = fetch_games(conn, [game_id], full=True)
+    if not g:
+        raise HTTPException(404, &quot;Game tidak ditemukan&quot;)
+    rec = request.app.state.rec
+    similar = fetch_games(conn, rec.similar_games(
+        game_id, 6)) if game_id in rec.idx else []
+    row = conn.execute(&quot;SELECT rating FROM library WHERE user_id=? AND game_id=?&quot;,
+                       (user[&quot;user_id&quot;], game_id)).fetchone()
+    return render(request, &quot;detail.html&quot;, {
+        &quot;user&quot;: user, &quot;game&quot;: g[0], &quot;similar&quot;: similar,
+        &quot;in_library&quot;: row is not None, &quot;my_rating&quot;: row[&quot;rating&quot;] if row else None})
+</code></pre><div class='lines'>baris 233–245</div></figure>
+<h2 id="tampilan">7. Tampilan Browser &mdash; Patokan Setiap Bagian</h2>
+<p>Bagian ini menghubungkan logika di atas dengan apa yang tampil di browser.
+Screenshot diambil dengan akun demo <strong><code>demo_hybrid</code></strong>
+(password <code>rahasia123</code>) yang dibuat lewat alur web asli: register,
+onboarding demografis (18–24, Male, Indonesia), lalu memberi rating. Akun ini
+dibiarkan tersimpan di database sebagai contoh.</p>
+<p>Pada setiap screenshot, posisi "Recommended for You" dan "Game Serupa" adalah
+tempat hasil <code>recommend_for</code> dan <code>similar_games</code> dirender
+oleh template.</p>
+
+<h3>7.1 Register</h3>
+<p>User membuat akun di <code>/register</code>. Setelah berhasil, user
+diarahkan ke <code>/onboarding</code> (303).</p>
+<figure class='shot'><img src='img/01_register.png' alt='Halaman register (/register)'><figcaption>Halaman register (/register)</figcaption></figure>
+<h3>7.2 Onboarding demografis &mdash; sumber <code>demo</code></h3>
+<p>Form <code>/onboarding</code> mengisi tiga atribut yang menjadi
+<code>demo = (age_group, gender, country)</code>. Data disimpan ke tabel
+<code>user_demographics</code> (<code>INSERT ... ON CONFLICT DO UPDATE</code>).
+Nilai inilah yang membuat <strong>cold start</strong> tetap personal.</p>
+<figure class='shot'><img src='img/02_onboarding.png' alt='Halaman onboarding demografis (/onboarding) — pilih umur, gender, negara'><figcaption>Halaman onboarding demografis (/onboarding) — pilih umur, gender, negara</figcaption></figure>
+<h3>7.3 Home saat <em>cold start</em> &mdash; sinyal 100% demographic</h3>
+<p>Setelah onboarding, user belum punya rating (<code>len(ur) = 0</code>).
+<code>_hybrid_weights(0)</code> mengembalikan <code>(1.0, 0.0, 0.0)</code>,
+sehingga skor murni <code>_demo_scores(demo)</code> + tie-breaker kualitas.
+Bagian <strong>"Recommended for You"</strong> di bawah ini adalah keluarannya.</p>
+<div class="callout">
+Untuk akun demo (18–24, Male, Indonesia) dengan kondisi awal ini, 6 teratasnya:
+<strong>No Man's Sky, Borderlands 2, Arma 3, Among Us, Sea of Thieves 2023 Edition, Project Zomboid</strong>
+(skor demo 1.00 → 0.58). Angka ini berasal dari tabel segmen umur+gender+negara tersebut.
+</div>
+<figure class='shot'><img src='img/03_home_coldstart.png' alt='Home setelah onboarding (cold start) — &quot;Recommended for You&quot; = hasil demographic filtering'><figcaption>Home setelah onboarding (cold start) — &quot;Recommended for You&quot; = hasil demographic filtering</figcaption></figure>
+<h3>7.4 Halaman detail &mdash; "Game Serupa" dari item-based CF</h3>
+<p>Game yang dibuka di sini adalah <strong>No Man's Sky</strong> (salah satu hasil
+rekomendasi demographic). Bagian <strong>"Game Serupa"</strong> di bawah halaman
+adalah hasil <code>similar_games(275850, 6)</code>: Elite Dangerous, Cyberpunk 2077,
+Destiny 2, Fallout 76, Beat Saber, Fallout 4.</p>
+<figure class='shot'><img src='img/04_detail_game_serupa.png' alt='Detail game No Man&#x27;s Sky — bagian &quot;Game Serupa&quot; (item-based CF)'><figcaption>Detail game No Man&#x27;s Sky — bagian &quot;Game Serupa&quot; (item-based CF)</figcaption></figure>
+<h3>7.5 My Library &mdash; rating mengubah <code>ur</code></h3>
+<p>Game ditambahkan ke library lalu diberi rating bintang (1–5). Rating
+tersimpan di tabel <code>library</code> dan pada request berikutnya menjadi
+<code>ur</code> milik user, yang masuk ke perhitungan item-based CF &amp; SVD.</p>
+<figure class='shot'><img src='img/05_library_rating.png' alt='My Library — bintang rating yang memberi modal collaborative filtering'><figcaption>My Library — bintang rating yang memberi modal collaborative filtering</figcaption></figure>
+<h3>7.6 Home setelah banyak rating &mdash; hybrid dengan CF dominan</h3>
+<p>Setelah 6 game dirating (<code>len(ur) = 6 ≥ 5</code>), bobot berubah menjadi
+<code>(0.15, 0.70, 0.15)</code>: item-based CF dominan, demographic tetap
+pendukung. "Recommended for You" sekarang berisi campuran sinyal CF.</p>
+<div class="callout">
+Contoh breakdown skor 2 game teratas untuk akun demo setelah rating:
+<br>• <strong>Fallout 4</strong> → demo 0.44, ib 0.23, svd 0.10 → total 0.258
+<br>• <strong>Rust</strong> → demo 0.32, ib 0.22, svd 0.16 → total 0.241
+<br>Perhitungan: 0.15×demo + 0.70×ib + 0.15×svd + 0.02×kualitas.
+</div>
+<figure class='shot'><img src='img/06_home_hybrid_after_ratings.png' alt='Home setelah 6 rating — &quot;Recommended for You&quot; = hybrid (CF dominan)'><figcaption>Home setelah 6 rating — &quot;Recommended for You&quot; = hybrid (CF dominan)</figcaption></figure>
+<h3>7.7 Halaman login</h3>
+<figure class='shot'><img src='img/07_login.png' alt='Halaman login (/login)'><figcaption>Halaman login (/login)</figcaption></figure>
+<h2 id="evaluasi">8. Evaluasi Singkat (Ringkasan)</h2>
+<p>Evaluasi offline memakai protokol: 300 user uji (minimal 10 rating), 20%
+rating tiap user disembunyikan, model dibangun tanpa rating itu, item relevan =
+rating tersembunyi ≥ 4, K = 10. Kolom terakhir menunjukkan keunggulan hybrid.</p>
+<table><thead><tr><th>Metode</th><th>Precision@10</th><th>Recall@10</th></tr></thead><tbody><tr><td>Popularitas (baseline)</td><td>0.0169</td><td>0.0608</td></tr><tr><td>Demographic</td><td>0.0248</td><td>0.0960</td></tr><tr><td>Item-based CF</td><td>0.0345</td><td>0.1280</td></tr><tr><td>Model-based SVD</td><td>0.0107</td><td>0.0474</td></tr><tr><td><strong>Hybrid</strong></td><td><strong>0.0366</strong></td><td><strong>0.1410</strong></td></tr></tbody></table>
+<p><strong>Cara membaca:</strong> hybrid paling tinggi karena menggabungkan sinyal
+yang saling melengkapi. Item-based CF penyumbang terkuat; demographic membantu
+terutama untuk user dengan sedikit rating (cold start). Data demografis bersifat
+dummy sintetis, jadi hasil ini menunjukkan <em>alurnya bekerja</em>, bukan klaim
+akurasi data nyata.</p>
+
+<h3>Urutan penjelasan yang disarankan saat presentasi</h3>
+<ol>
+  <li><strong>Data</strong>: 3 kelompok data (rating, demografis, katalog) dan matriks yang dibentuk saat startup (Bagian 3).</li>
+  <li><strong>Tiga komponen</strong>: demographic, item-based CF, SVD — masing-masing menghasilkan skor 0–1 (Bagian 4).</li>
+  <li><strong>Hybrid</strong>: bobot adaptif berdasarkan jumlah rating → cold start = 100% demographic (Bagian 5 + tabel).</li>
+  <li><strong>Contoh nyata</strong>: home cold start (screenshot 7.3) vs setelah rating (7.6), "Game Serupa" (7.4).</li>
+  <li><strong>Bukti</strong>: tabel evaluasi Precision/Recall@10 (Bagian 8).</li>
+</ol>
+
+</body>
+</html>
