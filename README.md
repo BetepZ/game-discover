@@ -1,16 +1,16 @@
 # Game Discover
 
 Prototipe website rekomendasi game digital (mirip Steam) untuk tugas mata kuliah **Sistem Rekomendasi**.
-Sistem memakai pendekatan **Content-Based Filtering** (TF-IDF + Cosine Similarity) yang dilengkapi bobot popularitas dan kualitas.
+Sistem memakai pendekatan **Hybrid: Demographic Filtering + Collaborative Filtering** (Item-based CF dan Model-based SVD), dilengkapi bobot popularitas dan kualitas. Logika rekomendasi lama berbasis Content-Based Filtering tidak dihapus; tersimpan di `app/recommender.py` dan salinannya di `backup_cb/` sebagai referensi.
 
 ## Fitur
 
 | Halaman | Fungsi |
 |---|---|
 | Register / Login | Akun dengan username dan password (session cookie, password di-hash PBKDF2) |
-| Onboarding | Memilih 3-5 genre favorit sebagai profil awal (mengatasi cold-start) |
+| Onboarding | Mengisi profil demografis (kelompok umur, gender, negara) untuk mengatasi cold-start |
 | Home | "Recommended for You", katalog game, pencarian judul dan filter genre di navbar, pagination |
-| Detail Game | Info game, tombol "Add to Library", daftar "Game Serupa" |
+| Detail Game | Info game, tombol "Add to Library", daftar "Game Serupa" (item-based CF) |
 | My Library | Game yang dimiliki, rating bintang 1-5, hapus dari library |
 
 ## Tech Stack
@@ -30,46 +30,50 @@ Daftar paket dan versinya ada di `requirements.txt`.
 
 ## Cara Kerja Sistem Rekomendasi
 
-### 1. Representasi game (TF-IDF)
-Tags setiap game (misalnya `Action|RPG|Indie`) diubah menjadi vektor dengan `TfidfVectorizer`. Satu tag dihitung sebagai satu token (pemisah `|`). Tag yang langka mendapat bobot lebih besar daripada tag yang umum. Hasilnya matriks `X` berukuran (jumlah game x jumlah tag) dengan baris berpanjang 1.
+Sistem memakai pendekatan **Hybrid** yang menggabungkan tiga komponen. Semua logika ada di `app/recommender_hybrid.py`:
 
-### 2. Profil user
-Profil adalah vektor di ruang tag yang sama, dibentuk dari dua sumber:
+### 1. Demographic Filtering
+Atribut user: `age_group` (13-17, 18-24, 25-34, 35-44, 45+), `gender` (Male, Female, Other), `country` (Indonesia, Malaysia, Singapore, US, Japan, Other).
 
-| Sumber | Perlakuan |
+- Untuk setiap segmen (umur, gender, negara) dihitung jumlah bobot rating positif `max(rating - 2, 0)` per game dari data rating.
+- Karakter user: untuk segmen umur (bobot 0.5) + gender (0.25) + negara (0.25), skor tiap segmen dinormalisasi 0-1 lalu digabung berbobot.
+- Bila suatu atribut tidak tersedia/kosong, bobotnya dinormalisasi atas atribut yang tersedia (fallback bertingkat).
+- User tanpa data demografis sama sekali → fallback ke popularitas global.
+
+Data demografis untuk 5.000 user dataset adalah **dummy sintetis** (`data/processed/demographics.csv`, `is_dummy=1`) yang dibuat dengan KMeans atas pola rating user (`scripts/generate_demographics.py`, seed 42), lalu tiap cluster dipetakan ke satu kombinasi atribut. Tujuannya agar tiap segmen punya preferensi yang khas (bukan data nyata).
+
+### 2. Item-based Collaborative Filtering
+- Matriks biner user x item (1 bila user merating item) → matriks co-occurrence `co[i,j]` = jumlah user yang merating item i dan j.
+- Similarity item-item = cosine co-occurrence `co[i,j] / sqrt(|i| * |j|)`, dikalikan shrinkage keyakinan `co[i,j] / (co[i,j] + 10)` (item dengan sedikit co-rating diredam).
+- Skor rekomendasi user = jumlah (berbobot `max(rating-2, 0)`) similarity item yang sudah dirating user terhadap semua item, dinormalisasi 0-1.
+- **Game Serupa** = top-k similarity item-item (fallback popularitas bila item belum punya rating).
+
+### 3. Model-based Collaborative Filtering (SVD)
+- Matriks residual sparse (rating − mean user) difaktorisasi dengan `scipy.sparse.linalg.svds` (16 faktor laten).
+
+### 4. Hybrid (gabungan berbobot adaptif)
+```
+skor = w_demo x skor_demo + w_ib x skor_item_cf + w_svd x skor_svd + GAMMA x kualitas
+```
+| Jumlah rating user | Bobot (demo, item-based, svd) |
 |---|---|
-| Game yang dirating | Dijumlahkan dengan bobot `max(rating - 2, 0)`: rating 1-2 bernilai 0, rating 3, 4, 5 bernilai 1, 2, 3 |
-| Genre favorit (onboarding) | Bila belum ada rating: profil = vektor genre. Bila sudah ada rating: `profil + 0.5 x genre` |
-
-Profil selalu dinormalisasi (panjang 1).
-
-### 3. Kemiripan (Cosine Similarity)
-Skor kemiripan profil user terhadap setiap game dihitung dengan cosine similarity (0 sampai 1).
-
-### 4. Skor akhir
-```
-skor = cosine(profil, game) + 0.3 x popularitas + 0.05 x kualitas
-```
-
-| Komponen | Definisi | Fungsi |
-|---|---|---|
-| Popularitas | `ln(1 + jumlah rating >= 4)` dibagi nilai maksimum (0-1) | Membedakan game yang kemiripannya sama |
-| Kualitas | Persentase ulasan positif / 100 | Pemecah seri (bobot sangat kecil) |
+| 0 (cold start) | 1.00, 0.00, 0.00 — 100% demographic |
+| 1-4 | 0.60, 0.25, 0.15 — demographic dominan |
+| >= 5 | 0.15, 0.70, 0.15 — CF dominan |
 
 Game yang sudah ada di library dikeluarkan, lalu 12 skor tertinggi ditampilkan sebagai "Recommended for You".
 
-### 5. Game Serupa
-Cosine similarity antar vektor tags (kemiripan isi murni, tanpa popularitas).
-
 ### Bobot dan konstanta
-Dapat diubah di bagian atas `app/recommender.py`:
+Dapat diubah di bagian atas `app/recommender_hybrid.py`:
 
 | Konstanta | Nilai | Arti |
 |---|---|---|
-| `BETA` | 0.3 | Bobot popularitas |
-| `GAMMA` | 0.05 | Bobot kualitas |
-
-Bobot genre 0.5 dan bobot rating (`rating - 2`) berada di fungsi `_cb_scores`. Semua bobot dipilih secara heuristik dan belum dituning secara sistematis. Untuk content-based murni, set `BETA = 0` dan `GAMMA = 0`.
+| `W_AGE`, `W_GENDER`, `W_COUNTRY` | 0.5, 0.25, 0.25 | Bobot atribut demographic |
+| `IB_SHRINK` | 10.0 | Shrinkage keyakinan co-occurrence item-based |
+| `SVD_FACTORS` | 16 | Jumlah latent factor SVD |
+| `W_COLD`, `W_FEW`, `W_RICH` | lihat tabel | Bobot hybrid adaptif per jumlah rating |
+| `BETA` | 0.05 | Bobot popularitas (tie-breaker mode ib/svd) |
+| `GAMMA` | 0.02 | Bobot kualitas (persentase ulasan positif) |
 
 ## Dataset
 
@@ -97,7 +101,10 @@ Dataset tidak memiliki rating eksplisit maupun kolom genre, sehingga:
 | Tidak | < 2 | 1 |
 | Tidak | >= 2 | 2 |
 
-Ambang 2 dan 20 jam adalah asumsi. Kolom `tags` dipakai sebagai pengganti genre. Pada versi content-based, rating dataset (`seed_ratings`) hanya dipakai untuk menghitung popularitas.
+Ambang 2 dan 20 jam adalah asumsi. Kolom `tags` dipakai untuk filter katalog/navbar/badge, bukan untuk skor rekomendasi. Rating dataset (`seed_ratings`) dipakai sebagai data collaborative filtering dan menghitung popularitas.
+
+### Data Demografis Dummy
+Dataset tidak punya atribut demografis. `scripts/generate_demographics.py` membuat `data/processed/demographics.csv` (5.000 user) secara deterministik: user dikelompokkan dengan KMeans (k=12, seed 42) pada matriks rating yang di-mean-center, lalu tiap cluster dipetakan ke satu kombinasi `(age_group, gender, country)` yang unik. Kolom `is_dummy=1` menandai data ini sintetis. `scripts/seed_demographics.py` mengisi tabel `seed_demographics` secara aditif (tanpa menyentuh tabel lama).
 
 ## Struktur Proyek
 
@@ -108,18 +115,23 @@ game-discover/
 │   ├── main.py            # rute FastAPI, session, katalog
 │   ├── auth.py            # hash dan verifikasi password
 │   ├── database.py        # skema SQLite dan koneksi
-│   ├── recommender.py     # logika rekomendasi content-based
+│   ├── recommender_hybrid.py  # rekomendasi hybrid (demographic + CF)
+│   ├── recommender.py     # kode content-based lama (disimpan sebagai referensi)
 │   ├── templates/         # base, _macros, login, register, onboarding, home, detail, library
 │   └── static/            # css/style.css, js/app.js, img/placeholder.svg
+├── backup_cb/             # salinan kode content-based sebelum migrasi
 ├── scripts/
 │   ├── prepare_data.py    # sampling dan konversi dataset
-│   ├── seed_db.py         # memasukkan CSV ke SQLite
-│   ├── evaluate.py        # evaluasi Precision@10 dan Recall@10
+│   ├── seed_db.py         # memasukkan CSV ke SQLite (tabel lama)
+│   ├── generate_demographics.py  # generator dummy demografis
+│   ├── seed_demographics.py      # seed aditif tabel seed_demographics
+│   ├── evaluate.py        # evaluasi Precision@10 dan Recall@10 (5 mode)
 │   ├── demo.py            # contoh keluaran rekomendasi
+│   ├── verifikasi_hybrid.py      # uji invarian recommender hybrid
 │   └── smoke_ui.py        # uji end-to-end halaman web
 ├── data/
 │   ├── raw/               # dataset Kaggle (tidak di-commit)
-│   └── processed/         # games.csv, ratings.csv
+│   └── processed/         # games.csv, ratings.csv, demographics.csv
 ├── requirements.txt
 └── README.md
 ```
@@ -131,7 +143,9 @@ game-discover/
 | `games` | game_id, title, tags, description, release_date, price, positive_ratio, image_url | Metadata game |
 | `users` | user_id, username, password_hash, favorite_genres, created_at | Akun web |
 | `library` | user_id, game_id, rating (1-5, boleh kosong), added_at | Game milik user dan rating-nya |
-| `seed_ratings` | user_id, game_id, rating | Rating dari dataset (untuk popularitas) |
+| `seed_ratings` | user_id, game_id, rating | Rating dari dataset |
+| `seed_demographics` | user_id, age_group, gender, country, is_dummy | Demografis dummy user dataset (sintetis) |
+| `user_demographics` | user_id, age_group, gender, country | Demografis user web (isian onboarding) |
 
 ## Endpoint
 
@@ -153,24 +167,31 @@ Total 13 endpoint, tiga di antaranya JSON. Dokumentasi interaktif otomatis terse
 ## Cara Menjalankan
 
 ```bash
-conda create -n game-discover python=3.11 -y
-conda activate game-discover
+conda activate sisrekomS5        # atau buat env sesuai kebutuhan
 pip install -r requirements.txt
 
-# Data hasil olahan sudah ada di data/processed/. Langsung isi database:
+# Data hasil olahan sudah ada di data/processed/.
+# Isi tabel lama (games, seed_ratings) -- PERHATIAN: skrip ini menghapus & mengisi ulang
+# tabel games & seed_ratings saja (tabel users/library/seed_demographics tidak disentuh).
 python scripts/seed_db.py
+
+# Isi tabel demografis secara ADITIF (tidak menghapus tabel lama):
+python scripts/generate_demographics.py   # bila demographics.csv belum ada
+python scripts/seed_demographics.py
 
 # Jalankan server (dari root proyek)
 uvicorn app.main:app --reload
 ```
 
-Buka http://127.0.0.1:8000. Alur pemakaian: Register, pilih genre, Home, buka game, Add to Library, beri rating di My Library, lalu lihat rekomendasi di Home berubah.
+Buka http://127.0.0.1:8000. Alur pemakaian: Register, isi profil demografis, Home, buka game, Add to Library, beri rating di My Library, lalu lihat rekomendasi di Home berubah ke mode hybrid.
 
 Bila `data/processed/` tidak ada, bangun ulang dari dataset Kaggle:
 ```bash
 mkdir -p data/raw      # letakkan games.csv, games_metadata.json, recommendations.csv di sini
 python scripts/prepare_data.py
 python scripts/seed_db.py
+python scripts/generate_demographics.py
+python scripts/seed_demographics.py
 ```
 
 Jalankan semua perintah dari root proyek.
@@ -178,37 +199,41 @@ Jalankan semua perintah dari root proyek.
 ## Pengujian
 
 ```bash
-python scripts/evaluate.py    # evaluasi model
-python scripts/smoke_ui.py    # uji end-to-end seluruh halaman dan rute
-python scripts/demo.py        # contoh rekomendasi cold-start dan Game Serupa
+python scripts/evaluate.py           # evaluasi 5 mode (pop, demo, ib, svd, hybrid)
+python scripts/smoke_ui.py           # uji end-to-end seluruh halaman dan rute
+python scripts/verifikasi_hybrid.py  # uji invarian rekomender hybrid + DB
+python scripts/demo.py               # contoh rekomendasi cold-start dan Game Serupa
 ```
 
 ## Hasil Evaluasi
 
-Skema: 300 user uji (minimal 10 rating), 20% rating setiap user disembunyikan, model dibangun tanpa rating tersebut. Item relevan adalah rating tersembunyi >= 4, dengan K = 10.
+Skema: 300 user uji (minimal 10 rating), 20% rating setiap user disembunyikan, model dibangun tanpa rating tersebut. Statistik demografis dihitung dari data train dan kontribusi user uji dikurangi (leave-one-out) agar tidak bocor. Item relevan adalah rating tersembunyi >= 4, dengan K = 10. Bobot hybrid dipilih lewat split validasi terpisah (bukan data uji).
 
 | Metode | Precision@10 | Recall@10 |
 |---|---|---|
-| Popularitas (baseline) | 0.0159 | 0.0562 |
-| Content-based (+ popularitas dan kualitas) | 0.0138 | 0.0537 |
+| Popularitas (baseline) | 0.0169 | 0.0608 |
+| Demographic | 0.0248 | 0.0960 |
+| Item-based CF | 0.0345 | 0.1280 |
+| Model-based SVD | 0.0107 | 0.0474 |
+| **Hybrid** | **0.0366** | **0.1410** |
 
-Content-based sedikit di bawah baseline popularitas pada metrik ini. Metrik hanya mengukur kecocokan dengan rating yang disembunyikan, bukan relevansi isi rekomendasi. Contoh Game Serupa menunjukkan hasil yang masuk akal (Counter-Strike mengarah ke Counter-Strike: Condition Zero dan Counter-Strike: Source).
+Hybrid memberi hasil terbaik. Item-based CF menjadi kontributor terkuat; demographic membantu terutama untuk cold-start. **Catatan:** data demografis adalah dummy sintetis yang sengaja dikorelasikan dengan cluster selera, sehingga hasil evaluasi `demo`/`hybrid` menunjukkan bahwa alur metode bekerja, bukan klaim akurasi demografis dunia nyata.
 
 ## Keterbatasan
 
 - Rating dataset jarang (sekitar 10 rating per user) dan diturunkan dari jam main dan rekomendasi, bukan rating eksplisit.
-- Tags dipakai sebaggaai pengganti genre resmi.
-- Popularitas dihitung saat server menyala, sehingga rating baru dari web baru memengaruhinya setelah server di-restart. Profil dan rekomendasi user itu sendiri langsung berubah.
-- Hasil cenderung mirip dengan game yang baru dirating (kurang beragam), sifat umum content-based.
-- Bobot (0.5, 0.3, 0.05) bersifat heuristik.
+- Data demografis 5.000 user bersifat dummy sintetis (KMeans cluster → segmen), bukan atribut nyata.
+- Model (similarity item & SVD) dibangun saat server menyala, sehingga rating baru dari web baru memengaruhinya setelah server di-restart. Profil dan rekomendasi user itu sendiri langsung berubah.
+- SVD pada data yang sangat sparse (kepadatan ~0,5%) memberi kontribusi kecil; denormalisasi mean-per-user dan 16 faktor dipilih dari uji cepat.
+- Bobot hybrid dipilih lewat validasi satu split (seed 42), belum tuning sistematis.
 - Prototipe: `SECRET_KEY` bawaan hanya untuk pengembangan. Atur variabel lingkungan `SECRET_KEY` untuk penggunaan nyata.
 
 ## Pengembangan Lanjutan
 
-- Menambahkan collaborative filtering dan model hybrid.
-- Tuning bobot dengan data validasi terpisah.
+- Tuning bobot hybrid dengan validasi silang (k-fold) agar lebih stabil.
+- Mengganti data demografis dummy dengan atribut nyata bila tersedia.
 - Diversifikasi hasil rekomendasi.
-- Memperbarui popularitas secara berkala tanpa restart.
+- Memperbarui model/popularitas secara berkala tanpa restart.
 
 ## Kredit
 
