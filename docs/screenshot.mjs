@@ -3,9 +3,26 @@
 // Membuat/reset akun demo "demo_hybrid" lewat alur web asli (register ->
 // onboarding demografis -> rating di library -> home), lalu mengambil
 // screenshot tiap halaman ke docs/img/.
-import { chromium } from '/Users/macbookpro/.npm/_npx/705bc6b22212b352/node_modules/playwright/index.mjs';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, existsSync, readdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
+
+// Resolusi modul playwright tanpa path absolut mesin:
+// 1) env PLAYWRIGHT_MODULE, 2) node_modules lokal, 3) cache npx (~/.npm/_npx).
+function resolvePlaywright() {
+  if (process.env.PLAYWRIGHT_MODULE) return process.env.PLAYWRIGHT_MODULE;
+  if (existsSync('node_modules/playwright/index.mjs')) return join(process.cwd(), 'node_modules/playwright/index.mjs');
+  const cache = join(process.env.HOME || '', '.npm', '_npx');
+  if (existsSync(cache)) {
+    for (const d of readdirSync(cache)) {
+      const p = join(cache, d, 'node_modules', 'playwright', 'index.mjs');
+      if (existsSync(p)) return p;
+    }
+  }
+  throw new Error('playwright tidak ditemukan. Jalankan: npm i -D playwright');
+}
+
+const { chromium } = await import(resolvePlaywright());
 
 const BASE = 'http://127.0.0.1:8765';
 const OUT = 'docs/img';

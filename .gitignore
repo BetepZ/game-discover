@@ -6,3 +6,7 @@ __pycache__/
 data/raw/
 
 *.db.bak
+
+# panduan kerja lokal (tidak di-sinkron ke GitHub)
+AGENTS.md
+.vscode/
